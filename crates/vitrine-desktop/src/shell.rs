@@ -28,8 +28,8 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::MapWindowPoints;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowExW, FindWindowW, GW_CHILD, GW_HWNDNEXT, GetWindow, GetWindowRect,
-    SMTO_NORMAL, SendMessageTimeoutW,
+    EnumWindows, FindWindowExW, GW_CHILD, GW_HWNDNEXT, GetWindow, GetWindowRect, SMTO_NORMAL,
+    SendMessageTimeoutW,
 };
 use windows::core::{BOOL, w};
 
@@ -81,10 +81,7 @@ impl std::error::Error for LocateError {}
 /// Finds the desktop layer, asking the shell to create the wallpaper `WorkerW`
 /// if needed. Waits up to `timeout` for the shell to settle.
 pub fn locate(timeout: Duration) -> Result<DesktopLayer, LocateError> {
-    let progman = unsafe { FindWindowW(w!("Progman"), None) }
-        .ok()
-        .filter(|h| !h.is_invalid())
-        .ok_or(LocateError::ProgmanNotFound)?;
+    let progman = find_progman().ok_or(LocateError::ProgmanNotFound)?;
 
     unsafe {
         // Same parameters used by most wallpaper engines; the second form is a
@@ -123,6 +120,25 @@ pub fn locate(timeout: Duration) -> Result<DesktopLayer, LocateError> {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// The `Progman` that hosts the icon view. Replacement shells can leave more
+/// than one (rustyfiles hosts its own beside `ShellAppRuntime`'s bare one).
+pub(crate) fn find_progman() -> Option<HWND> {
+    let next = |after: Option<HWND>| {
+        unsafe { FindWindowExW(None, after, w!("Progman"), None) }
+            .ok()
+            .filter(|h| !h.is_invalid())
+    };
+    let first = next(None)?;
+    let mut h = Some(first);
+    while let Some(p) = h {
+        if find_child(p, "SHELLDLL_DefView").is_some() {
+            return Some(p);
+        }
+        h = next(Some(p));
+    }
+    Some(first)
 }
 
 fn find_child(parent: HWND, class: &str) -> Option<HWND> {

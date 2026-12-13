@@ -217,6 +217,8 @@ pub struct Runtime {
     host: HWND,
     tray: Option<Tray>,
     layer: Option<DesktopLayer>,
+    /// Wallpaper beneath the widgets under a replacement shell (see `backplate`).
+    backplates: Vec<crate::backplate::Backplate>,
     monitors: Vec<Monitor>,
     packages: Vec<InstalledPackage>,
     pub(crate) layout: Layout,
@@ -300,6 +302,7 @@ impl Runtime {
             host,
             tray: None,
             layer: None,
+            backplates: Vec::new(),
             monitors: monitors::monitors(),
             packages: Vec::new(),
             layout: Layout::default(),
@@ -662,7 +665,16 @@ impl Runtime {
 
     /// Positions every widget window from the layout (creating windows when attached).
     pub(crate) fn relayout(&mut self) {
-        self.monitors = monitors::monitors();
+        let monitors = monitors::monitors();
+        if let Some(layer) = &self.layer
+            && crate::backplate::needed(layer)
+            && (self.backplates.is_empty() || monitors != self.monitors)
+        {
+            // A changed wallpaper shows from the next display change or reattach.
+            self.backplates.clear();
+            self.backplates = crate::backplate::create(layer, &monitors, self.hinst, &self.gpu.wic);
+        }
+        self.monitors = monitors;
         let grid = self.layout.grid;
         for live in &mut self.widgets {
             if live.anim.is_some() {
@@ -766,6 +778,7 @@ impl Runtime {
             live.pressed = None;
         }
         self.layer = None;
+        self.backplates.clear();
         self.update_routing();
     }
 

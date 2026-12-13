@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 //! Vitrine — desktop widgets for Windows, drawn beneath the desktop icons.
 
+mod backplate;
 mod bridge;
 mod chrome;
 mod edit;

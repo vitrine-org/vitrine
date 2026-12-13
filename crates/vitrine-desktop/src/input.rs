@@ -167,11 +167,34 @@ fn route(shared: &Shared, pt: POINT) -> Option<u32> {
     drop(state);
     // Only when the desktop itself is under the pointer (no app window in front).
     let top = unsafe { WindowFromPoint(pt) };
-    matches!(
-        class_name(top).as_str(),
-        "SysListView32" | "SHELLDLL_DefView" | "WorkerW" | "Progman"
-    )
-    .then_some(key)
+    is_desktop(top).then_some(key)
+}
+
+fn is_desktop(top: HWND) -> bool {
+    match class_name(top).as_str() {
+        "SysListView32" | "SHELLDLL_DefView" | "WorkerW" | "Progman" => true,
+        // rustyfiles' shell-mode desktop (a gpui window) drawn over its own Progman.
+        "Zed::Window" => is_shell_desktop(top),
+        _ => false,
+    }
+}
+
+/// A tool window of the process that owns `Progman`: a replacement shell's
+/// desktop, not one of its ordinary (activatable) app windows.
+fn is_shell_desktop(hwnd: HWND) -> bool {
+    let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
+    if ex & WS_EX_TOOLWINDOW.0 == 0 {
+        return false;
+    }
+    let Some(progman) = crate::shell::find_progman() else {
+        return false;
+    };
+    let pid = |h| {
+        let mut p = 0u32;
+        unsafe { GetWindowThreadProcessId(h, Some(&mut p)) };
+        p
+    };
+    pid(progman) != 0 && pid(progman) == pid(hwnd)
 }
 
 fn post(shared: &Shared, ev: PointerEvent) {
